@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>📊 Satellite Temporal Flood Viewer</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: #f1f5f9;
+      color: #0f172a;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+    header {
+      background: #1e293b;
+      color: white;
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    header h2 {
+      margin: 0;
+      font-size: 17px;
+    }
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      background: white;
+      padding: 10px 18px;
+      border-bottom: 1px solid #cbd5e1;
+      font-size: 13px;
+    }
+    .toolbar input, .toolbar select {
+      padding: 6px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 13px;
+    }
+    .toolbar button {
+      padding: 7px 14px;
+      border: none;
+      border-radius: 6px;
+      background: #0284c7;
+      color: white;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .toolbar button:hover { background: #0369a1; }
+    .toolbar button.secondary { background: #475569; }
+    .toolbar button.secondary:hover { background: #334155; }
+
+    #map { flex: 1; width: 100%; min-height: 360px; }
+
+    .timeline-bar {
+      background: white;
+      border-top: 1px solid #cbd5e1;
+      padding: 12px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .timeline-controls {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    #timeline-slider {
+      flex: 1;
+      cursor: pointer;
+    }
+    #time-label {
+      font-weight: 700;
+      color: #0369a1;
+      min-width: 140px;
+    }
+    #layer-info {
+      font-size: 12px;
+      color: #475569;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .date-pills {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .date-pill {
+      padding: 3px 10px;
+      border-radius: 999px;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .date-pill.active {
+      background: #0284c7;
+      color: white;
+      border-color: #0284c7;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h2>🛰️ Temporal Flood Progression Viewer</h2>
+    <a href="/" style="color:#38bdf8; text-decoration:none; font-size:13px; font-weight:600;">← Back to Main Dashboard</a>
+  </header>
+
+  <div class="toolbar">
+    <label>Start:</label>
+    <input type="text" id="startDate" class="datepicker" placeholder="All dates" style="width:115px;" />
+    <label>End:</label>
+    <input type="text" id="endDate" class="datepicker" placeholder="All dates" style="width:115px;" />
+    <button onclick="fetchTimeline()">Filter Dates</button>
+    <button class="secondary" onclick="resetFilters()">Show All</button>
+    <button class="secondary" id="playBtn" onclick="togglePlay()">▶ Play Animation</button>
+    <label style="margin-left:auto;">Basemap:</label>
+    <select id="basemapSelect" onchange="switchBasemap(this.value)">
+      <option value="voyager">🗺️ Street (Carto)</option>
+      <option value="satellite">🛰️ Satellite (Esri)</option>
+      <option value="topo">⛰️ Topographic</option>
+    </select>
+    <label>Opacity:</label>
+    <input type="range" id="opacitySlider" min="0.1" max="1" step="0.05" value="0.85" oninput="updateOpacity(this.value)" />
+    <label>Layer:</label>
+    <select id="dateLayerSelect" onchange="renderSelectedLayer()"></select>
+  </div>
+
+  <div id="map"></div>
+
+  <div class="timeline-bar">
+    <div class="timeline-controls">
+      <span id="time-label">🕒 Loading...</span>
+      <input type="range" id="timeline-slider" min="0" max="0" value="0" step="1" disabled />
+    </div>
+    <div id="layer-info">
+      <div class="date-pills" id="datePills"></div>
+      <span id="statsBadge">Select a date step to inspect flood extent</span>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+  <script>
+    flatpickr(".datepicker", { dateFormat: "Y-m-d" });
+
+    const BASEMAPS = {
+      voyager: {
+        url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+        attribution: '&copy; OpenStreetMap contributors &copy; CARTO'
+      },
+      satellite: {
+        url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        attribution: 'Tiles &copy; Esri'
+      },
+      topo: {
+        url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
+        attribution: '&copy; OpenTopoMap contributors'
+      }
+    };
+
+    const map = L.map('map').setView([27.60, 80.80], 10);
+    let baseMapLayer = L.tileLayer(BASEMAPS.voyager.url, {
+      attribution: BASEMAPS.voyager.attribution
+    }).addTo(map);
+
+    function switchBasemap(key) {
+      if (!BASEMAPS[key]) return;
+      if (baseMapLayer) map.removeLayer(baseMapLayer);
+      baseMapLayer = L.tileLayer(BASEMAPS[key].url, { attribution: BASEMAPS[key].attribution }).addTo(map);
+      baseMapLayer.bringToBack();
+    }
+
+    function resetFilters() {
+      document.getElementById("startDate").value = "";
+      document.getElementById("endDate").value = "";
+      fetchTimeline();
+    }
+
+    let activeOverlay = null;
+    let timeSteps = [];
+    let layersByDate = {};
+    let playTimer = null;
+
+    function fetchTimeline() {
+      const start = document.getElementById("startDate").value;
+      const end = document.getElementById("endDate").value;
+      const params = new URLSearchParams();
+      if (start) params.set("start", start);
+      if (end) params.set("end", end);
+
+      fetch(`/temporal_layers/?${params.toString()}`)
+        .then(res => res.json())
+        .then(data => {
+          timeSteps = data.dates || [];
+          layersByDate = data.layers_by_date || {};
+
+          const slider = document.getElementById("timeline-slider");
+          const pills = document.getElementById("datePills");
+          pills.innerHTML = "";
+
+          if (timeSteps.length === 0) {
+            if (activeOverlay) {
+              map.removeLayer(activeOverlay);
+              activeOverlay = null;
+            }
+            slider.disabled = true;
+            document.getElementById("time-label").innerText = "⚠️ No dated layers found";
+            document.getElementById("dateLayerSelect").innerHTML = "";
+            document.getElementById("statsBadge").innerText = "No layers in this date range. Click 'Show All' or download Sentinel data.";
+            return;
+          }
+
+          slider.min = 0;
+          slider.max = timeSteps.length - 1;
+          slider.value = 0;
+          slider.disabled = false;
+
+          timeSteps.forEach((d, idx) => {
+            const btn = document.createElement("button");
+            btn.className = "date-pill";
+            btn.innerText = d;
+            btn.onclick = () => {
+              slider.value = idx;
+              selectDateStep(idx);
+            };
+            pills.appendChild(btn);
+          });
+
+          selectDateStep(0);
+        });
+    }
+
+    function selectDateStep(index) {
+      const date = timeSteps[index];
+      if (!date) return;
+      document.getElementById("time-label").innerText = `🕒 ${date}`;
+      document.querySelectorAll(".date-pill").forEach((p, idx) => {
+        p.classList.toggle("active", idx === index);
+      });
+
+      const layers = layersByDate[date] || [];
+      const select = document.getElementById("dateLayerSelect");
+      // Prefer NDWI/flood raster first
+      layers.sort((a, b) => (b.name.toLowerCase().includes("ndwi") ? 1 : 0) - (a.name.toLowerCase().includes("ndwi") ? 1 : 0));
+      select.innerHTML = layers.map(l => `<option value="${l.path}" data-type="${l.type}">${l.name}</option>`).join("");
+      renderSelectedLayer();
+    }
+
+    function renderSelectedLayer() {
+      const select = document.getElementById("dateLayerSelect");
+      const opt = select.options[select.selectedIndex];
+      if (!opt) return;
+
+      const path = opt.value;
+      const type = opt.dataset.type;
+      const opacity = parseFloat(document.getElementById("opacitySlider").value);
+
+      if (activeOverlay) {
+        map.removeLayer(activeOverlay);
+        activeOverlay = null;
+      }
+
+      if (type === "raster") {
+        fetch(`/load_raster_bounds/?file_path=${encodeURIComponent(path)}`)
+          .then(res => res.json())
+          .then(d => {
+            if (d.error) throw new Error(d.error);
+            activeOverlay = L.imageOverlay("data:image/png;base64," + d.image_data, d.bounds, { opacity }).addTo(map);
+            map.fitBounds(d.bounds);
+            document.getElementById("statsBadge").innerText =
+              `Min: ${d.stats.min} | Max: ${d.stats.max} | Mean: ${d.stats.mean} | CRS: ${d.stats.crs}`;
+          })
+          .catch(err => {
+            document.getElementById("statsBadge").innerText = "❌ " + err.message;
+          });
+      } else {
+        fetch(`/load_vector_layer/?file_path=${encodeURIComponent(path)}`)
+          .then(res => res.json())
+          .then(d => {
+            if (d.error) throw new Error(d.error);
+            activeOverlay = L.geoJSON(JSON.parse(d.geojson), {
+              style: { color: "#dc2626", weight: 2, fillOpacity: opacity * 0.45 }
+            }).addTo(map);
+            if (activeOverlay.getBounds().isValid()) map.fitBounds(activeOverlay.getBounds());
+            document.getElementById("statsBadge").innerText = `Vector features: ${d.feature_count}`;
+          })
+          .catch(err => {
+            document.getElementById("statsBadge").innerText = "❌ " + err.message;
+          });
+      }
+    }
+
+    function updateOpacity(val) {
+      if (!activeOverlay) return;
+      const op = parseFloat(val);
+      if (typeof activeOverlay.setOpacity === "function") activeOverlay.setOpacity(op);
+      else if (typeof activeOverlay.setStyle === "function") activeOverlay.setStyle({ fillOpacity: op * 0.45 });
+    }
+
+    function togglePlay() {
+      const btn = document.getElementById("playBtn");
+      if (playTimer) {
+        clearInterval(playTimer);
+        playTimer = null;
+        btn.innerText = "▶ Play Animation";
+        return;
+      }
+      if (timeSteps.length < 2) return;
+      btn.innerText = "⏸ Pause";
+      const slider = document.getElementById("timeline-slider");
+      playTimer = setInterval(() => {
+        const next = (parseInt(slider.value, 10) + 1) % timeSteps.length;
+        slider.value = next;
+        selectDateStep(next);
+      }, 1500);
+    }
+
+    document.getElementById("timeline-slider").addEventListener("input", function () {
+      selectDateStep(parseInt(this.value, 10));
+    });
+
+    fetchTimeline();
+  </script>
+</body>
+</html>

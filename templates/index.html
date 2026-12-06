@@ -1,0 +1,1404 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Flood Mapping Dashboard</title>
+  <meta name="csrf-token" content="{{ csrf_token }}">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root {
+      --nav-bg: #1e293b;
+      --nav-accent: #334155;
+      --primary: #0284c7;
+      --primary-hover: #0369a1;
+      --success: #16a34a;
+      --danger: #dc2626;
+      --surface: #ffffff;
+      --bg: #f1f5f9;
+      --border: #cbd5e1;
+      --text: #0f172a;
+      --muted: #64748b;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Top Bar */
+    .top-bar {
+      background: var(--nav-bg);
+      padding: 10px 18px;
+      color: white;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.2);
+      z-index: 1005;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: 0.2px;
+      white-space: nowrap;
+    }
+
+    .brand-badge {
+      background: rgba(56, 189, 248, 0.2);
+      color: #38bdf8;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .top-bar select, .top-bar button {
+      padding: 7px 12px;
+      background: var(--nav-accent);
+      color: white;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 500;
+      transition: background 0.15s ease, transform 0.1s ease;
+    }
+
+    .top-bar select:hover, .top-bar button:hover {
+      background: #475569;
+    }
+
+    .top-bar button.primary-btn {
+      background: var(--primary);
+      border-color: var(--primary);
+    }
+    .top-bar button.primary-btn:hover {
+      background: var(--primary-hover);
+    }
+
+    /* Main Workspace */
+    .main-container {
+      display: flex;
+      flex: 1;
+      min-height: 0;
+    }
+
+    .left-panel {
+      width: 280px;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .left-panel-header {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .left-panel-header h2 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: #334155;
+    }
+
+    .icon-btn {
+      background: #f1f5f9;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 12px;
+      cursor: pointer;
+      color: #334155;
+    }
+    .icon-btn:hover { background: #e2e8f0; }
+
+    .tree-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px 10px;
+    }
+
+    .left-panel-footer {
+      padding: 10px 14px;
+      border-top: 1px solid var(--border);
+      font-size: 11px;
+      color: var(--muted);
+      background: #f8fafc;
+    }
+
+    ul.tree, ul.tree ul {
+      list-style-type: none;
+      padding-left: 14px;
+      margin: 0;
+    }
+    ul.tree { padding-left: 4px; }
+
+    ul.tree li {
+      margin: 4px 0;
+    }
+
+    .folder-name, .file-name {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 6px;
+      border-radius: 5px;
+      font-size: 13px;
+      cursor: pointer;
+      user-select: none;
+      word-break: break-word;
+      width: 100%;
+    }
+
+    .folder-name { font-weight: 600; color: #1e293b; }
+    .folder-name:hover { background: #f1f5f9; color: var(--primary); }
+    .folder-caret { font-size: 10px; color: var(--muted); display: inline-block; width: 10px; }
+
+    .file-name { color: #334155; }
+    .file-name:hover { background: #e0f2fe; color: #0369a1; }
+    .file-name.active-layer-file { background: #bae6fd; color: #0c4a6e; font-weight: 600; }
+
+    /* Center Map Area */
+    .center-panel {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      position: relative;
+    }
+
+    .map-area {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+    }
+
+    #map {
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      transition: transform 0.2s ease;
+    }
+
+    #status-message {
+      position: absolute;
+      top: 12px;
+      left: 56px;
+      background: rgba(255, 255, 255, 0.95);
+      border: 1px solid var(--border);
+      padding: 7px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      z-index: 1000;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.08);
+      display: none;
+      max-width: 460px;
+    }
+
+    /* Map Legend */
+    #map-legend {
+      position: absolute;
+      bottom: 24px;
+      left: 16px;
+      background: rgba(255, 255, 255, 0.95);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      z-index: 1000;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+      font-size: 12px;
+      display: none;
+      min-width: 190px;
+    }
+    .legend-bar {
+      height: 10px;
+      border-radius: 4px;
+      margin: 6px 0 4px;
+    }
+    .legend-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      color: var(--muted);
+    }
+
+    /* Layer Manager Panel */
+    #layerManagerPanel {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      width: 300px;
+      max-height: calc(100% - 24px);
+      background: rgba(255, 255, 255, 0.97);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+      z-index: 1002;
+      display: none;
+      flex-direction: column;
+    }
+
+    .panel-header {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 700;
+      font-size: 14px;
+    }
+
+    #layerList {
+      padding: 10px 12px;
+      overflow-y: auto;
+      max-height: 360px;
+    }
+
+    .layer-item {
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 8px 10px;
+      margin-bottom: 8px;
+      background: #f8fafc;
+    }
+    .layer-item-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .layer-item-label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      word-break: break-word;
+      cursor: pointer;
+      flex: 1;
+    }
+    .layer-item-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 6px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .layer-item-controls input[type="range"] {
+      flex: 1;
+    }
+    .mini-btn {
+      border: 1px solid var(--border);
+      background: white;
+      border-radius: 4px;
+      padding: 2px 6px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .mini-btn:hover { background: #e2e8f0; }
+
+    /* Modals */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      backdrop-filter: blur(2px);
+      display: none;
+      justify-content: center;
+      align-items: center;
+      z-index: 2000;
+      padding: 20px;
+    }
+
+    .modal-card {
+      background: var(--surface);
+      border-radius: 12px;
+      box-shadow: 0 16px 40px rgba(15, 23, 42, 0.25);
+      padding: 24px;
+      width: 440px;
+      max-width: 95vw;
+      max-height: 90vh;
+      overflow-y: auto;
+    }
+
+    .modal-card.wide {
+      width: 540px;
+    }
+
+    .modal-card h2 {
+      margin: 0 0 16px;
+      font-size: 19px;
+      color: var(--text);
+    }
+
+    .form-group {
+      margin-bottom: 14px;
+    }
+    .form-group label {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 5px;
+      color: #334155;
+    }
+    .form-group input, .form-group select {
+      width: 100%;
+      padding: 8px 10px;
+      font-size: 13px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: white;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
+    }
+    .tab-btn {
+      padding: 6px 12px;
+      border: 1px solid var(--border);
+      background: #f8fafc;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--primary);
+      color: white;
+      border-color: var(--primary);
+    }
+
+    .button-row {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      margin-top: 16px;
+    }
+
+    .btn {
+      padding: 9px 16px;
+      font-size: 13px;
+      font-weight: 600;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      color: white;
+    }
+    .btn-success { background: var(--success); }
+    .btn-success:hover { background: #15803d; }
+    .btn-primary { background: var(--primary); }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-info { background: #0891b2; }
+    .btn-info:hover { background: #0e7490; }
+    .btn-danger { background: var(--danger); }
+    .btn-danger:hover { background: #b91c1c; }
+    .btn-secondary { background: #64748b; }
+    .btn-secondary:hover { background: #475569; }
+
+    /* Index Calculator + Help Split */
+    .calc-wrapper {
+      display: flex;
+      gap: 16px;
+      max-width: 96vw;
+      align-items: stretch;
+    }
+    #help-panel {
+      display: none;
+      width: 520px;
+      max-width: 48vw;
+      background: white;
+      border-radius: 12px;
+      padding: 14px;
+      box-shadow: 0 16px 40px rgba(15, 23, 42, 0.25);
+      flex-direction: column;
+    }
+    #help-panel iframe {
+      width: 100%;
+      flex: 1;
+      min-height: 440px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+
+    #result {
+      margin-top: 14px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: #f0f9ff;
+      border: 1px solid #bae6fd;
+      font-size: 13px;
+      font-weight: 600;
+      color: #0c4a6e;
+      display: none;
+    }
+
+    /* Taskbar */
+    .taskbar {
+      height: 44px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      padding: 0 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      gap: 12px;
+      overflow-x: auto;
+      z-index: 1004;
+    }
+
+    .taskbar-section {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    .taskbar input, .taskbar select {
+      font-size: 12px;
+      padding: 4px 6px;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      background: #f8fafc;
+    }
+
+    #scale-lock {
+      background: none;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      cursor: pointer;
+      font-size: 13px;
+      padding: 3px 7px;
+    }
+    #scale-lock.locked {
+      background: #dcfce7;
+      border-color: #16a34a;
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 10px;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 10px;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--primary);
+      transition: width 0.25s ease;
+    }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="brand">
+      <span>🌊 Flood Mapping Dashboard</span>
+      <span class="brand-badge">Sentinel &amp; GIS</span>
+    </div>
+    <div class="top-actions">
+      <select id="basemapSelect" onchange="switchBasemap(this.value)" title="Select Basemap">
+        <option value="voyager">🗺️ Street Map (Carto)</option>
+        <option value="satellite">🛰️ Satellite (Esri)</option>
+        <option value="topo">⛰️ Topographic</option>
+        <option value="dark">🌙 Dark Matter</option>
+      </select>
+      <button onclick="openLayerDialog()">➕ Upload Layer</button>
+      <select onchange="refreshAndSendAction(this)" title="Spectral Index Calculator">
+        <option value="">🧪 Indices</option>
+        <option value="ndvi">NDVI (Vegetation)</option>
+        <option value="ndwi">NDWI (Water / Flood)</option>
+        <option value="mndwi">MNDWI (Modified Water)</option>
+        <option value="savi">SAVI (Soil Adjusted)</option>
+      </select>
+      <button class="primary-btn" onclick="openDownloadModal()">⬇️ Download Satellite</button>
+      <select onchange="handleSaveDropdown(this)" title="Export Active Layer">
+        <option value="">💾 Save As</option>
+        <option value="tiff">GeoTIFF (.tif)</option>
+        <option value="png">PNG Image (.png)</option>
+        <option value="jpg">JPEG Image (.jpg)</option>
+        <option value="json">GeoJSON (.geojson)</option>
+      </select>
+      <button onclick="toggleLayerManager()">🗂️ Layers (<span id="layerCountBadge">0</span>)</button>
+      <button onclick="openDashboardWindow()">📊 Temporal Viewer</button>
+    </div>
+  </header>
+
+  <div class="main-container">
+    <aside class="left-panel">
+      <div class="left-panel-header">
+        <h2>📁 Data Explorer</h2>
+        <button class="icon-btn" onclick="refreshSidebarTree()" title="Refresh file list">🔄 Refresh</button>
+      </div>
+      <div class="tree-scroll">
+        <ul class="tree" id="layerTreeRoot">
+          {% for item in tree %}
+            {% include 'recursive_tree.html' with node=item %}
+          {% empty %}
+            <li style="color:#64748b; font-size:13px; padding:8px;">No layers found. Upload a file or download satellite data.</li>
+          {% endfor %}
+        </ul>
+      </div>
+      <div class="left-panel-footer">
+        Click any <b>.tif</b> raster or <b>.geojson/.shp/.gpkg</b> vector file to overlay it on the map.
+      </div>
+    </aside>
+
+    <main class="center-panel">
+      <div class="map-area" id="mapArea">
+        <div id="status-message"></div>
+        <div id="map"></div>
+
+        <div id="map-legend">
+          <strong id="legend-title">Index Scale</strong>
+          <div class="legend-bar" id="legend-gradient"></div>
+          <div class="legend-labels">
+            <span id="legend-min">-1.0 (Dry)</span>
+            <span id="legend-mid">0.0</span>
+            <span id="legend-max">+1.0 (Water)</span>
+          </div>
+        </div>
+
+        <div id="layerManagerPanel">
+          <div class="panel-header">
+            <span>🗂️ Layer Manager</span>
+            <button class="icon-btn" onclick="closeLayerManager()">✕</button>
+          </div>
+          <div id="layerList">
+            <p id="emptyLayerHint" style="font-size:12px; color:#64748b; text-align:center; margin:12px 0;">
+              No active layers loaded yet.
+            </p>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Spectral Index Calculator Modal -->
+  <div id="modal" class="modal-backdrop">
+    <div class="calc-wrapper">
+      <div class="modal-card wide" id="calculator-panel">
+        <h2 id="modal-title">Index Calculator</h2>
+        <div class="tabs">
+          <button type="button" class="tab-btn active" id="tabRasterBtn" onclick="switchCalcMode('raster')">🛰️ Raster Band Layers</button>
+          <button type="button" class="tab-btn" id="tabScalarBtn" onclick="switchCalcMode('scalar')">🔢 Quick Values</button>
+        </div>
+
+        <form id="indexForm">
+          <div id="rasterModeFields">
+            <div class="form-group">
+              <label id="band1RasterLabel">Band 1 Raster (.tif):</label>
+              <select name="band1_path" id="band1Select">
+                <option value="">-- Select Band 1 GeoTIFF --</option>
+                {% for r in raster_files %}
+                  <option value="{{ r.path }}">{{ r.name }} ({{ r.path }})</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="form-group">
+              <label id="band2RasterLabel">Band 2 Raster (.tif):</label>
+              <select name="band2_path" id="band2Select">
+                <option value="">-- Select Band 2 GeoTIFF --</option>
+                {% for r in raster_files %}
+                  <option value="{{ r.path }}">{{ r.name }} ({{ r.path }})</option>
+                {% endfor %}
+              </select>
+            </div>
+          </div>
+
+          <div id="scalarModeFields" style="display:none;">
+            <div class="form-group">
+              <label id="band1ScalarLabel">Band 1 Value:</label>
+              <input type="number" step="any" name="band1" id="band1Input" placeholder="e.g. 0.42">
+            </div>
+            <div class="form-group">
+              <label id="band2ScalarLabel">Band 2 Value:</label>
+              <input type="number" step="any" name="band2" id="band2Input" placeholder="e.g. 0.14">
+            </div>
+          </div>
+
+          <div class="form-group" id="savi-extra" style="display: none;">
+            <label>Soil Adjustment Factor (L):</label>
+            <input type="number" name="l" step="0.01" value="0.5">
+          </div>
+
+          <div class="button-row">
+            <button type="button" class="btn btn-info" onclick="showHelpPanel()">📘 Help PDF</button>
+            <button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button>
+            <button type="submit" class="btn btn-success">Calculate</button>
+          </div>
+        </form>
+        <div id="result"></div>
+      </div>
+
+      <div id="help-panel">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <strong>📘 Index Reference Guide</strong>
+          <button type="button" class="icon-btn" onclick="hideHelpPanel()">Hide</button>
+        </div>
+        <iframe src=""></iframe>
+      </div>
+    </div>
+  </div>
+
+  <!-- Satellite Download Modal -->
+  <div id="downloadModal" class="modal-backdrop">
+    <div class="modal-card">
+      <h2>🛰️ Download Satellite Data</h2>
+      <div class="form-group">
+        <label for="downloadProvider">Data Provider:</label>
+        <select id="downloadProvider">
+          <option value="copernicus">Copernicus DataSpace (Sentinel-1 &amp; 2)</option>
+          <option value="gee">Google Earth Engine (Cloud Platforms)</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="startDate">Start Date:</label>
+        <input type="text" id="startDate" class="datepicker" placeholder="YYYY-MM-DD">
+      </div>
+      <div class="form-group">
+        <label for="endDate">End Date:</label>
+        <input type="text" id="endDate" class="datepicker" placeholder="YYYY-MM-DD">
+      </div>
+      <div class="form-group">
+        <label for="aoiFootprint">AOI WKT Polygon (Sitapur / UP default):</label>
+        <input type="text" id="aoiFootprint" value="POLYGON((77.0 30.5, 77.0 23.8, 84.5 23.8, 84.5 30.5, 77.0 30.5))">
+      </div>
+      <div id="progress-container" style="display:none;">
+        <div class="progress-track">
+          <div id="progress-bar" class="progress-fill"></div>
+        </div>
+        <div id="downloadModalStatus" style="font-size:12px; color:#334155; margin-top:6px;"></div>
+      </div>
+      <div class="button-row">
+        <button type="button" class="btn btn-secondary" onclick="closeDownloadModal()">Close</button>
+        <button type="button" class="btn btn-primary" onclick="submitDownloadForm()">Start Download</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Upload Layer Modal -->
+  <div id="layerModal" class="modal-backdrop">
+    <div class="modal-card">
+      <h2>➕ Upload GIS Layer</h2>
+      <div class="form-group">
+        <label for="layerType">Layer Type:</label>
+        <select id="layerType" onchange="updateUploadAccept()">
+          <option value="raster">Raster (.tif, .tiff)</option>
+          <option value="vector">Vector (.geojson, .gpkg, .zip shapefile)</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="layerFile">Select File:</label>
+        <input type="file" accept=".tif,.tiff" id="layerFile" />
+      </div>
+      <div class="form-group" id="vectorColorGroup" style="display:none;">
+        <label for="vectorColorPicker">Vector Stroke Color:</label>
+        <input type="color" id="vectorColorPicker" value="#0284c7" style="height:36px; padding:2px;">
+      </div>
+
+      <div id="uploadProgressContainer" style="display:none;">
+        <progress id="uploadProgress" value="0" max="100" style="width: 100%;"></progress>
+        <span id="uploadStatusText" style="font-size: 12px; color:#334155;">Uploading...</span>
+      </div>
+
+      <div class="button-row">
+        <button type="button" class="btn btn-secondary" onclick="closeLayerDialog()">Cancel</button>
+        <button type="button" class="btn btn-success" onclick="uploadLayer()">Upload &amp; Add</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Interactive GIS Taskbar -->
+  <footer class="taskbar">
+    <div class="taskbar-section">
+      <label>📍 Coord:</label>
+      <input type="text" id="coordinate-display" readonly style="width: 210px;" value="Move cursor over map" />
+    </div>
+    <div class="taskbar-section">
+      <label>🌐 CRS:</label>
+      <select id="projection-select">
+        <option value="EPSG:4326">EPSG:4326 (WGS84)</option>
+        <option value="EPSG:3857">EPSG:3857 (Web Mercator)</option>
+      </select>
+    </div>
+    <div class="taskbar-section">
+      <label>🔍 Scale:</label>
+      <span>1:</span>
+      <input type="number" id="scale-input" value="1000000" min="1000" max="100000000" step="10000" style="width:95px;" />
+      <button id="scale-lock" title="Lock/Unlock Map Zoom">🔓</button>
+    </div>
+    <div class="taskbar-section">
+      <label>🔎 Magnifier:</label>
+      <input type="number" id="magnifier" value="100" min="50" max="200" step="10" style="width: 60px;" />%
+    </div>
+    <div class="taskbar-section">
+      <label>🧭 Rotation:</label>
+      <input type="number" id="rotation" value="0" min="-180" max="180" step="5" style="width: 60px;" />°
+    </div>
+  </footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+<script>
+let map;
+let baseMapLayer = null;
+let currentLayerPath = null;
+let calcMode = 'raster';
+let layerCounter = 0;
+const loadedLayers = {};
+
+const BASEMAPS = {
+  voyager: {
+    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+    attribution: '&copy; OpenStreetMap contributors &copy; CARTO'
+  },
+  satellite: {
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri'
+  },
+  topo: {
+    url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
+    attribution: '&copy; OpenTopoMap contributors'
+  },
+  dark: {
+    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+    attribution: '&copy; OpenStreetMap contributors &copy; CARTO'
+  }
+};
+
+function setStatus(msg, durationMs = 4500) {
+  const el = document.getElementById("status-message");
+  if (!msg) {
+    el.style.display = "none";
+    return;
+  }
+  el.innerText = msg;
+  el.style.display = "block";
+  if (durationMs > 0) {
+    clearTimeout(window._statusTimer);
+    window._statusTimer = setTimeout(() => { el.style.display = "none"; }, durationMs);
+  }
+}
+
+function getCookie(name) {
+  let cookieValue = null;
+  if (document.cookie && document.cookie !== "") {
+    for (let cookie of document.cookie.split(";")) {
+      cookie = cookie.trim();
+      if (cookie.startsWith(name + "=")) {
+        cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+        break;
+      }
+    }
+  }
+  return cookieValue || document.querySelector('meta[name="csrf-token"]')?.content || "";
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  map = L.map('map').setView([27.60, 80.80], 10);
+  baseMapLayer = L.tileLayer(BASEMAPS.voyager.url, { attribution: BASEMAPS.voyager.attribution }).addTo(map);
+  L.control.scale({ metric: true, imperial: false }).addTo(map);
+  flatpickr(".datepicker", { dateFormat: "Y-m-d" });
+
+  // Live coordinate display (EPSG:4326 or EPSG:3857)
+  map.on("mousemove", (e) => {
+    const crs = document.getElementById("projection-select").value;
+    const coordBox = document.getElementById("coordinate-display");
+    if (crs === "EPSG:3857") {
+      const pt = L.CRS.EPSG3857.project(e.latlng);
+      coordBox.value = `X: ${pt.x.toFixed(1)} m, Y: ${pt.y.toFixed(1)} m`;
+    } else {
+      coordBox.value = `Lat: ${e.latlng.lat.toFixed(5)}, Lng: ${e.latlng.lng.toFixed(5)}`;
+    }
+  });
+
+  map.on("zoomend", syncScaleFromMap);
+  syncScaleFromMap();
+});
+
+function switchBasemap(key) {
+  if (!map || !BASEMAPS[key]) return;
+  if (baseMapLayer) map.removeLayer(baseMapLayer);
+  baseMapLayer = L.tileLayer(BASEMAPS[key].url, { attribution: BASEMAPS[key].attribution }).addTo(map);
+  baseMapLayer.bringToBack();
+}
+
+// Taskbar Controls
+function syncScaleFromMap() {
+  if (!map) return;
+  const zoom = map.getZoom();
+  const metersPerPixel = 156543.03392 * Math.cos(map.getCenter().lat * Math.PI / 180) / Math.pow(2, zoom);
+  const approxScale = Math.round(metersPerPixel * 3779.5275); // ~96 DPI
+  document.getElementById("scale-input").value = Math.max(1000, approxScale);
+}
+
+document.getElementById("scale-input")?.addEventListener("change", function () {
+  const scale = parseFloat(this.value);
+  if (!map || isNaN(scale) || scale <= 0) return;
+  const metersPerPixel = scale / 3779.5275;
+  const z = Math.log2((156543.03392 * Math.cos(map.getCenter().lat * Math.PI / 180)) / metersPerPixel);
+  map.setZoom(Math.max(2, Math.min(18, Math.round(z))));
+});
+
+document.getElementById("scale-lock")?.addEventListener("click", function () {
+  const locked = this.classList.toggle("locked");
+  this.textContent = locked ? "🔒" : "🔓";
+  document.getElementById("scale-input").disabled = locked;
+  if (locked) {
+    map.scrollWheelZoom.disable();
+    map.doubleClickZoom.disable();
+  } else {
+    map.scrollWheelZoom.enable();
+    map.doubleClickZoom.enable();
+  }
+});
+
+function applyMapTransform() {
+  const mag = parseFloat(document.getElementById("magnifier").value || "100") / 100;
+  const rot = parseFloat(document.getElementById("rotation").value || "0");
+  document.getElementById("map").style.transform = `scale(${mag}) rotate(${rot}deg)`;
+}
+document.getElementById("magnifier")?.addEventListener("input", applyMapTransform);
+document.getElementById("rotation")?.addEventListener("input", applyMapTransform);
+
+// Sidebar Tree & Refresh
+function toggleChildren(el) {
+  const nextUl = el.parentElement.querySelector("ul");
+  const caret = el.querySelector(".folder-caret");
+  if (nextUl) {
+    const open = nextUl.style.display === "block";
+    nextUl.style.display = open ? "none" : "block";
+    if (caret) caret.textContent = open ? "▸" : "▾";
+  }
+}
+
+function buildTreeHtml(nodes) {
+  return nodes.map(node => {
+    if (Array.isArray(node.children)) {
+      return `
+        <li>
+          <span class="folder-name" onclick="toggleChildren(this)">
+            <span class="folder-caret">▸</span> 📁 ${node.name}
+          </span>
+          <ul style="display:none;">${buildTreeHtml(node.children)}</ul>
+        </li>
+      `;
+    }
+    const lower = (node.path || "").toLowerCase();
+    if (lower.endsWith(".tif") || lower.endsWith(".tiff")) {
+      return `<li><span class="file-name" onclick="handleFileClick(this)" data-path="${node.path}" data-type="raster">🖼️ ${node.name}</span></li>`;
+    }
+    if (lower.endsWith(".geojson") || lower.endsWith(".shp") || lower.endsWith(".gpkg")) {
+      return `<li><span class="file-name" onclick="handleFileClick(this)" data-path="${node.path}" data-type="vector">🗺️ ${node.name}</span></li>`;
+    }
+    return `<li><span class="file-name">${node.name}</span></li>`;
+  }).join("");
+}
+
+function refreshSidebarTree() {
+  fetch("/refresh_tree/")
+    .then(res => res.json())
+    .then(data => {
+      const root = document.getElementById("layerTreeRoot");
+      root.innerHTML = buildTreeHtml(data.tree || []);
+
+      // Update raster dropdowns in calculator
+      const optionsHtml = '<option value="">-- Select GeoTIFF --</option>' +
+        (data.raster_files || []).map(r => `<option value="${r.path}">${r.name} (${r.path})</option>`).join("");
+      document.getElementById("band1Select").innerHTML = optionsHtml;
+      document.getElementById("band2Select").innerHTML = optionsHtml;
+      setStatus("🔄 File explorer refreshed.");
+    })
+    .catch(() => setStatus("❌ Failed to refresh file tree."));
+}
+
+// Load Raster or Vector from Explorer
+function handleFileClick(el) {
+  const filePath = el.getAttribute("data-path");
+  const type = el.getAttribute("data-type");
+  if (!filePath || !map) return;
+
+  document.querySelectorAll(".file-name.active-layer-file").forEach(n => n.classList.remove("active-layer-file"));
+  el.classList.add("active-layer-file");
+
+  currentLayerPath = filePath;
+  window.currentLayerPath = filePath;
+  setStatus("🛰️ Loading " + filePath.split("/").pop() + "...", 0);
+
+  if (type === "raster" || filePath.toLowerCase().endsWith(".tif") || filePath.toLowerCase().endsWith(".tiff")) {
+    fetch(`/load_raster_bounds/?file_path=${encodeURIComponent(filePath)}`)
+      .then(res => res.json().then(d => ({ ok: res.ok, d })))
+      .then(({ ok, d }) => {
+        if (!ok || d.error) throw new Error(d.error || "Failed to load raster");
+        const imageUrl = "data:image/png;base64," + d.image_data;
+        const layer = L.imageOverlay(imageUrl, d.bounds, { opacity: 0.85 }).addTo(map);
+        map.fitBounds(d.bounds);
+        addLayerToManager(filePath.split("/").pop(), layer, d.bounds, filePath);
+        showLegendForFile(filePath, d.stats);
+        setStatus(`✅ Loaded ${filePath.split("/").pop()} (mean: ${d.stats?.mean ?? "N/A"})`);
+      })
+      .catch(err => setStatus("❌ " + err.message));
+  } else {
+    fetch(`/load_vector_layer/?file_path=${encodeURIComponent(filePath)}`)
+      .then(res => res.json().then(d => ({ ok: res.ok, d })))
+      .then(({ ok, d }) => {
+        if (!ok || d.error) throw new Error(d.error || "Failed to load vector");
+        const geojson = JSON.parse(d.geojson);
+        const layer = L.geoJSON(geojson, {
+          style: (feature) => {
+            const sev = (feature?.properties?.severity || "").toLowerCase();
+            const color = sev === "high" ? "#dc2626" : sev === "moderate" ? "#f59e0b" : "#0284c7";
+            return { color, weight: 2, fillOpacity: 0.32 };
+          },
+          onEachFeature: (feature, lyr) => {
+            if (feature.properties) {
+              const rows = Object.entries(feature.properties)
+                .map(([k, v]) => `<b>${k}:</b> ${v}`).join("<br>");
+              if (rows) lyr.bindPopup(rows);
+            }
+          }
+        }).addTo(map);
+        const bounds = layer.getBounds();
+        if (bounds.isValid()) map.fitBounds(bounds);
+        addLayerToManager(filePath.split("/").pop(), layer, bounds, filePath);
+        setStatus(`✅ Loaded vector (${d.feature_count ?? "?"} features)`);
+      })
+      .catch(err => setStatus("❌ " + err.message));
+  }
+}
+
+function showLegendForFile(name, stats) {
+  const legend = document.getElementById("map-legend");
+  const grad = document.getElementById("legend-gradient");
+  const lower = name.toLowerCase();
+  if (lower.includes("ndwi") || lower.includes("mndwi") || lower.includes("water") || lower.includes("flood")) {
+    document.getElementById("legend-title").innerText = "Water / Flood Index";
+    grad.style.background = "linear-gradient(to right, #bea078, #ebebd2, #46b4f5, #0c4bdc)";
+    document.getElementById("legend-min").innerText = `${stats?.min ?? -1} (Dry)`;
+    document.getElementById("legend-mid").innerText = "0.0";
+    document.getElementById("legend-max").innerText = `${stats?.max ?? 1} (Flood/Water)`;
+    legend.style.display = "block";
+  } else if (lower.includes("ndvi") || lower.includes("savi")) {
+    document.getElementById("legend-title").innerText = "Vegetation Index";
+    grad.style.background = "linear-gradient(to right, #af4b3c, #ebd76e, #78c846, #148c28)";
+    document.getElementById("legend-min").innerText = `${stats?.min ?? -1} (Water/Barren)`;
+    document.getElementById("legend-mid").innerText = "0.2";
+    document.getElementById("legend-max").innerText = `${stats?.max ?? 1} (Dense Veg)`;
+    legend.style.display = "block";
+  } else {
+    legend.style.display = "none";
+  }
+}
+
+// Layer Manager
+function toggleLayerManager() {
+  const panel = document.getElementById("layerManagerPanel");
+  panel.style.display = panel.style.display === "flex" ? "none" : "flex";
+}
+function closeLayerManager() {
+  document.getElementById("layerManagerPanel").style.display = "none";
+}
+
+function updateLayerBadge() {
+  const count = Object.keys(loadedLayers).length;
+  document.getElementById("layerCountBadge").innerText = count;
+  const hint = document.getElementById("emptyLayerHint");
+  if (hint) hint.style.display = count === 0 ? "block" : "none";
+}
+
+function addLayerToManager(layerName, layerObj, bounds, sourcePath = null) {
+  const id = `lyr_${++layerCounter}`;
+  loadedLayers[id] = { name: layerName, layer: layerObj, bounds, path: sourcePath };
+  updateLayerBadge();
+
+  const container = document.getElementById("layerList");
+  const item = document.createElement("div");
+  item.className = "layer-item";
+  item.id = `item-${id}`;
+  item.innerHTML = `
+    <div class="layer-item-top">
+      <label class="layer-item-label">
+        <input type="checkbox" checked onchange="toggleLayerVisibility('${id}', this.checked)">
+        <span>${layerName}</span>
+      </label>
+      <button class="mini-btn" onclick="zoomToManagedLayer('${id}')" title="Zoom to layer">🎯</button>
+      <button class="mini-btn" onclick="removeManagedLayer('${id}')" title="Remove layer">✕</button>
+    </div>
+    <div class="layer-item-controls">
+      <span>Opacity</span>
+      <input type="range" min="0" max="1" step="0.05" value="0.85" oninput="setLayerOpacity('${id}', this.value)">
+    </div>
+  `;
+  container.prepend(item);
+}
+
+function toggleLayerVisibility(id, visible) {
+  const entry = loadedLayers[id];
+  if (!entry) return;
+  if (visible) map.addLayer(entry.layer);
+  else map.removeLayer(entry.layer);
+}
+
+function setLayerOpacity(id, val) {
+  const entry = loadedLayers[id];
+  if (!entry) return;
+  const opacity = parseFloat(val);
+  if (typeof entry.layer.setOpacity === "function") {
+    entry.layer.setOpacity(opacity);
+  } else if (typeof entry.layer.setStyle === "function") {
+    entry.layer.setStyle({ fillOpacity: opacity * 0.5, opacity });
+  }
+}
+
+function zoomToManagedLayer(id) {
+  const entry = loadedLayers[id];
+  if (!entry) return;
+  if (entry.path) currentLayerPath = entry.path;
+  if (entry.bounds) map.fitBounds(entry.bounds);
+}
+
+function removeManagedLayer(id) {
+  const entry = loadedLayers[id];
+  if (!entry) return;
+  map.removeLayer(entry.layer);
+  delete loadedLayers[id];
+  document.getElementById(`item-${id}`)?.remove();
+  updateLayerBadge();
+}
+
+// Save As / Export
+function handleSaveDropdown(select) {
+  const format = select.value;
+  select.selectedIndex = 0;
+  if (!format) return;
+  if (!currentLayerPath) {
+    setStatus("⚠️ Select or upload a layer first before exporting.");
+    return;
+  }
+  handleSaveAsFormat(currentLayerPath, format);
+}
+
+function handleSaveAsFormat(filePath, format) {
+  setStatus(`💾 Exporting as ${format.toUpperCase()}...`, 0);
+  fetch("/convert_layer/", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-CSRFToken": getCookie("csrftoken"),
+    },
+    body: JSON.stringify({ path: filePath, format })
+  })
+    .then(res => res.ok ? res.blob() : res.json().then(e => { throw new Error(e.message || "Export failed"); }))
+    .then(blob => {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const base = filePath.split("/").pop().replace(/\.[^.]+$/, "");
+      const ext = format === "json" ? "geojson" : format;
+      a.href = url;
+      a.download = `${base}.${ext}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setStatus(`✅ Exported ${base}.${ext}`);
+    })
+    .catch(err => setStatus("❌ Export failed: " + err.message));
+}
+
+// Spectral Index Calculator
+const BAND_HINTS = {
+  ndvi: ["Band 1 (NIR, e.g. B08):", "Band 2 (Red, e.g. B04):"],
+  ndwi: ["Band 1 (Green, e.g. B03):", "Band 2 (NIR, e.g. B08):"],
+  mndwi: ["Band 1 (Green, e.g. B03):", "Band 2 (SWIR, e.g. B11):"],
+  savi: ["Band 1 (NIR, e.g. B08):", "Band 2 (Red, e.g. B04):"],
+};
+
+function refreshAndSendAction(el) {
+  const value = el.value;
+  el.selectedIndex = 0;
+  if (value) openModal(value);
+}
+
+function switchCalcMode(mode) {
+  calcMode = mode;
+  document.getElementById("tabRasterBtn").classList.toggle("active", mode === "raster");
+  document.getElementById("tabScalarBtn").classList.toggle("active", mode === "scalar");
+  document.getElementById("rasterModeFields").style.display = mode === "raster" ? "block" : "none";
+  document.getElementById("scalarModeFields").style.display = mode === "scalar" ? "block" : "none";
+}
+
+function openModal(indexType) {
+  document.getElementById("modal").style.display = "flex";
+  document.getElementById("modal-title").innerText = `${indexType.toUpperCase()} Calculator`;
+  document.getElementById("indexForm").dataset.indexType = indexType;
+  document.getElementById("savi-extra").style.display = (indexType === "savi") ? "block" : "none";
+  const hints = BAND_HINTS[indexType] || ["Band 1:", "Band 2:"];
+  document.getElementById("band1RasterLabel").innerText = hints[0];
+  document.getElementById("band2RasterLabel").innerText = hints[1];
+  document.getElementById("band1ScalarLabel").innerText = hints[0];
+  document.getElementById("band2ScalarLabel").innerText = hints[1];
+  const res = document.getElementById("result");
+  res.style.display = "none";
+  res.innerText = "";
+  hideHelpPanel();
+}
+
+function closeModal() {
+  document.getElementById("modal").style.display = "none";
+  hideHelpPanel();
+}
+
+function showHelpPanel() {
+  const indexType = document.getElementById("indexForm").dataset.indexType;
+  if (!indexType) return;
+  const panel = document.getElementById("help-panel");
+  panel.querySelector("iframe").src = `/static/help_docs/${indexType.toUpperCase()}_Help.pdf`;
+  panel.style.display = "flex";
+}
+function hideHelpPanel() {
+  document.getElementById("help-panel").style.display = "none";
+}
+
+document.getElementById("indexForm")?.addEventListener("submit", function (e) {
+  e.preventDefault();
+  const data = new FormData();
+  const indexType = this.dataset.indexType;
+  data.append("index_type", indexType);
+  data.append("l", this.querySelector('input[name="l"]').value || "0.5");
+
+  if (calcMode === "raster") {
+    const b1 = document.getElementById("band1Select").value;
+    const b2 = document.getElementById("band2Select").value;
+    if (!b1 || !b2) {
+      setStatus("⚠️ Select both Band 1 and Band 2 GeoTIFF files.");
+      return;
+    }
+    data.append("band1_path", b1);
+    data.append("band2_path", b2);
+  } else {
+    const v1 = document.getElementById("band1Input").value;
+    const v2 = document.getElementById("band2Input").value;
+    if (v1 === "" || v2 === "") {
+      setStatus("⚠️ Enter numeric values for both bands.");
+      return;
+    }
+    data.append("band1", v1);
+    data.append("band2", v2);
+  }
+
+  fetch("/calculate_index/", {
+    method: "POST",
+    headers: { "X-CSRFToken": getCookie("csrftoken") },
+    body: data,
+  })
+    .then(res => res.json())
+    .then(d => {
+      const resBox = document.getElementById("result");
+      resBox.style.display = "block";
+      resBox.innerText = d.message || "Done";
+
+      if (d.status === "ok" && d.mode === "raster" && d.image_data && d.bounds) {
+        const imageUrl = "data:image/png;base64," + d.image_data;
+        const overlay = L.imageOverlay(imageUrl, d.bounds, { opacity: 0.85 }).addTo(map);
+        map.fitBounds(d.bounds);
+        addLayerToManager(`${d.index_type} Computed`, overlay, d.bounds);
+        showLegendForFile(d.index_type, d.stats);
+        setStatus(`✅ ${d.index_type} layer added to map`);
+      }
+    })
+    .catch(() => setStatus("❌ Failed to calculate index."));
+});
+
+// Download Modal
+function openDownloadModal() {
+  document.getElementById("downloadModal").style.display = "flex";
+}
+function closeDownloadModal() {
+  document.getElementById("downloadModal").style.display = "none";
+  document.getElementById("progress-container").style.display = "none";
+  document.getElementById("progress-bar").style.width = "0%";
+}
+
+function submitDownloadForm() {
+  const provider = document.getElementById("downloadProvider").value;
+  const start = document.getElementById("startDate").value;
+  const end = document.getElementById("endDate").value;
+  const footprint = document.getElementById("aoiFootprint").value;
+
+  if (!start || !end) {
+    alert("Please select both start and end dates.");
+    return;
+  }
+
+  const progressContainer = document.getElementById("progress-container");
+  const progressBar = document.getElementById("progress-bar");
+  const modalStatus = document.getElementById("downloadModalStatus");
+  progressContainer.style.display = "block";
+  progressBar.style.width = "15%";
+  modalStatus.innerText = `Downloading from ${provider.toUpperCase()}...`;
+
+  let pct = 15;
+  const timer = setInterval(() => {
+    if (pct < 88) {
+      pct += 6;
+      progressBar.style.width = pct + "%";
+    }
+  }, 350);
+
+  const req = provider === "gee"
+    ? fetch("/download_gee/", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRFToken": getCookie("csrftoken"),
+        },
+        body: JSON.stringify({ start_date: start, end_date: end, footprint }),
+      })
+    : fetch(`/download_copernicus_range/?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}&footprint=${encodeURIComponent(footprint)}`);
+
+  req
+    .then(res => res.json().then(d => ({ ok: res.ok, d })))
+    .then(({ ok, d }) => {
+      clearInterval(timer);
+      progressBar.style.width = "100%";
+      if (!ok || d.status === "error") {
+        modalStatus.innerText = "❌ " + (d.message || d.error || "Download failed");
+      } else {
+        modalStatus.innerText = "✅ " + (d.message || "Download complete!");
+        refreshSidebarTree();
+      }
+    })
+    .catch(err => {
+      clearInterval(timer);
+      progressBar.style.width = "0%";
+      modalStatus.innerText = "❌ Network error: " + err.message;
+    });
+}
+
+// Upload Layer Modal
+function openLayerDialog() {
+  updateUploadAccept();
+  document.getElementById("uploadProgressContainer").style.display = "none";
+  document.getElementById("layerModal").style.display = "flex";
+}
+function closeLayerDialog() {
+  document.getElementById("layerModal").style.display = "none";
+}
+function updateUploadAccept() {
+  const type = document.getElementById("layerType").value;
+  const fileInput = document.getElementById("layerFile");
+  const colorGrp = document.getElementById("vectorColorGroup");
+  if (type === "raster") {
+    fileInput.accept = ".tif,.tiff";
+    colorGrp.style.display = "none";
+  } else {
+    fileInput.accept = ".zip,.geojson,.json,.gpkg";
+    colorGrp.style.display = "block";
+  }
+}
+
+function uploadLayer() {
+  const fileInput = document.getElementById("layerFile");
+  const layerType = document.getElementById("layerType").value;
+  const file = fileInput.files[0];
+
+  if (!file) {
+    setStatus("⚠️ Please choose a file to upload.");
+    return;
+  }
+
+  const formData = new FormData();
+  formData.append("file", file);
+  formData.append("layer_type", layerType);
+
+  const xhr = new XMLHttpRequest();
+  xhr.open("POST", "/upload_layer/", true);
+  xhr.setRequestHeader("X-CSRFToken", getCookie("csrftoken"));
+
+  xhr.upload.onprogress = function (e) {
+    if (!e.lengthComputable) return;
+    const percent = Math.round((e.loaded / e.total) * 100);
+    document.getElementById("uploadProgressContainer").style.display = "block";
+    document.getElementById("uploadProgress").value = percent;
+    document.getElementById("uploadStatusText").innerText = `Uploading... ${percent}%`;
+  };
+
+  xhr.onload = function () {
+    let response = {};
+    try { response = JSON.parse(xhr.responseText); } catch {}
+    if (xhr.status === 200 && response.status === "success") {
+      currentLayerPath = response.saved_path || null;
+      window.currentLayerPath = currentLayerPath;
+
+      if (response.geojson) {
+        const color = document.getElementById("vectorColorPicker").value || "#0284c7";
+        const geojsonData = JSON.parse(response.geojson);
+        const layer = L.geoJSON(geojsonData, {
+          style: { color, weight: 2, fillOpacity: 0.3 }
+        }).addTo(map);
+        const bounds = layer.getBounds();
+        if (bounds.isValid()) map.fitBounds(bounds);
+        addLayerToManager(response.layer_name || file.name, layer, bounds, currentLayerPath);
+      } else if (response.image_data && response.bounds) {
+        const imageUrl = `data:image/png;base64,${response.image_data}`;
+        const layer = L.imageOverlay(imageUrl, response.bounds, { opacity: 0.85 }).addTo(map);
+        map.fitBounds(response.bounds);
+        addLayerToManager(response.layer_name || file.name, layer, response.bounds, currentLayerPath);
+      }
+      refreshSidebarTree();
+      closeLayerDialog();
+      setStatus(`✅ Uploaded ${file.name}`);
+    } else {
+      setStatus("❌ Upload failed: " + (response.message || xhr.statusText));
+    }
+  };
+
+  xhr.onerror = () => setStatus("❌ Upload network error.");
+  xhr.send(formData);
+}
+
+function openDashboardWindow() {
+  window.open('/dashboard/', '_blank', 'width=1200,height=800');
+}
+</script>
+</body>
+</html>

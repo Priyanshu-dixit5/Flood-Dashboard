@@ -1,0 +1,83 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "zone": "High Flood Hazard Zone (Ghaghara Basin)",
+        "severity": "High",
+        "area_km2": 142.5
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              80.55,
+              27.55
+            ],
+            [
+              80.78,
+              27.68
+            ],
+            [
+              81.02,
+              27.56
+            ],
+            [
+              80.98,
+              27.46
+            ],
+            [
+              80.74,
+              27.54
+            ],
+            [
+              80.55,
+              27.44
+            ],
+            [
+              80.55,
+              27.55
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "zone": "Moderate Buffer Zone (Sitapur East)",
+        "severity": "Moderate",
+        "area_km2": 98.2
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              80.6,
+              27.4
+            ],
+            [
+              80.95,
+              27.42
+            ],
+            [
+              80.95,
+              27.48
+            ],
+            [
+              80.6,
+              27.46
+            ],
+            [
+              80.6,
+              27.4
+            ]
+          ]
+        ]
+      }
+    }
+  ]
+}

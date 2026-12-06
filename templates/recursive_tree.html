@@ -1,0 +1,28 @@
+<li>
+  {% if node.children is not None %}
+    <span class="folder-name" onclick="toggleChildren(this)">
+      <span class="folder-caret">▸</span> 📁 {{ node.name }}
+    </span>
+    <ul style="display: none;">
+      {% for child in node.children %}
+        {% include 'recursive_tree.html' with node=child %}
+      {% endfor %}
+    </ul>
+  {% else %}
+    {% if node.path %}
+      {% if ".tif" in node.path|lower %}
+        <span class="file-name" onclick="handleFileClick(this)" data-path="{{ node.path }}" data-type="raster" title="{{ node.path }}">
+          🖼️ {{ node.name }}
+        </span>
+      {% elif ".geojson" in node.path|lower or ".shp" in node.path|lower or ".gpkg" in node.path|lower %}
+        <span class="file-name" onclick="handleFileClick(this)" data-path="{{ node.path }}" data-type="vector" title="{{ node.path }}">
+          🗺️ {{ node.name }}
+        </span>
+      {% else %}
+        <span class="file-name">{{ node.name }}</span>
+      {% endif %}
+    {% else %}
+      <span class="file-name">{{ node.name }}</span>
+    {% endif %}
+  {% endif %}
+</li>
